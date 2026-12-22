@@ -97,28 +97,62 @@ st.session_state.setdefault("x_recovery_error", None)
 
 db = db_client()
 
-# Handle the one-time code returned by Supabase password-recovery email.
+# Handle the one-time PKCE code returned by the Supabase password-recovery email.
+# Keep the resulting session tokens in Streamlit session_state because Streamlit
+# reruns the script after every form interaction.
 recovery_code = st.query_params.get("code")
 if recovery_code and not st.session_state.x_recovery_active:
     try:
-        db.auth.exchange_code_for_session(recovery_code)
+        recovery_response = db.auth.exchange_code_for_session(recovery_code)
+        recovery_session = getattr(recovery_response, "session", None)
+        if not recovery_session:
+            raise RuntimeError("Supabase tidak mengembalikan sesi pemulihan.")
+        st.session_state.x_access_token = recovery_session.access_token
+        st.session_state.x_refresh_token = recovery_session.refresh_token
         st.session_state.x_recovery_active = True
         st.session_state.x_recovery_error = None
-        st.query_params.clear()
     except Exception:
+        st.session_state.x_recovery_active = False
         st.session_state.x_recovery_error = (
             "Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan reset yang baru."
         )
+    finally:
+        # Remove the one-time code from the visible URL after exchanging it.
         st.query_params.clear()
+
+# Show any recovery-link error before the regular login page.
+if st.session_state.x_recovery_error:
+    st.error(st.session_state.x_recovery_error)
 
 # Password recovery page must be handled before normal login/session checks.
 if st.session_state.x_recovery_active:
+    try:
+        if not st.session_state.x_access_token or not st.session_state.x_refresh_token:
+            raise RuntimeError("Sesi pemulihan tidak ditemukan. Minta tautan reset baru.")
+        db.auth.set_session(
+            st.session_state.x_access_token,
+            st.session_state.x_refresh_token,
+        )
+    except Exception:
+        st.session_state.x_recovery_active = False
+        st.session_state.x_recovery_error = (
+            "Sesi pemulihan tidak dapat dipulihkan. Minta tautan reset yang baru."
+        )
+        st.error(st.session_state.x_recovery_error)
+        st.stop()
+
     st.markdown(brand_markup(), unsafe_allow_html=True)
     st.subheader("Buat Password Baru")
+    st.caption("Gunakan password minimal 8 karakter.")
     with st.form("xenova_new_password"):
         new_password = st.text_input("Password baru", type="password")
         confirm_password = st.text_input("Ulangi password baru", type="password")
-        save_password = st.form_submit_button("SIMPAN PASSWORD", type="primary", use_container_width=True)
+        save_password = st.form_submit_button(
+            "SIMPAN PASSWORD",
+            type="primary",
+            use_container_width=True,
+        )
+
     if save_password:
         if len(new_password) < 8:
             st.error("Password minimal 8 karakter.")
@@ -134,7 +168,10 @@ if st.session_state.x_recovery_active:
                 for key in ("access_token", "refresh_token", "user", "role"):
                     st.session_state["x_" + key] = None
                 st.session_state.x_recovery_active = False
-                st.success("Password berhasil diperbarui. Silakan login menggunakan password baru.")
+                st.session_state.x_recovery_error = None
+                st.success(
+                    "Password berhasil diperbarui. Silakan login menggunakan password baru."
+                )
             except Exception as e:
                 st.error(f"Password belum berhasil diperbarui: {e}")
     st.stop()
