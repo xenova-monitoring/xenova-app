@@ -92,8 +92,52 @@ def make_excel(sheets):
 
 for k in ("access_token", "refresh_token", "user", "role"):
     st.session_state.setdefault("x_" + k, None)
+st.session_state.setdefault("x_recovery_active", False)
+st.session_state.setdefault("x_recovery_error", None)
 
 db = db_client()
+
+# Handle the one-time code returned by Supabase password-recovery email.
+recovery_code = st.query_params.get("code")
+if recovery_code and not st.session_state.x_recovery_active:
+    try:
+        db.auth.exchange_code_for_session(recovery_code)
+        st.session_state.x_recovery_active = True
+        st.session_state.x_recovery_error = None
+        st.query_params.clear()
+    except Exception:
+        st.session_state.x_recovery_error = (
+            "Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan reset yang baru."
+        )
+        st.query_params.clear()
+
+# Password recovery page must be handled before normal login/session checks.
+if st.session_state.x_recovery_active:
+    st.markdown(brand_markup(), unsafe_allow_html=True)
+    st.subheader("Buat Password Baru")
+    with st.form("xenova_new_password"):
+        new_password = st.text_input("Password baru", type="password")
+        confirm_password = st.text_input("Ulangi password baru", type="password")
+        save_password = st.form_submit_button("SIMPAN PASSWORD", type="primary", use_container_width=True)
+    if save_password:
+        if len(new_password) < 8:
+            st.error("Password minimal 8 karakter.")
+        elif new_password != confirm_password:
+            st.error("Konfirmasi password belum sama.")
+        else:
+            try:
+                db.auth.update_user({"password": new_password})
+                try:
+                    db.auth.sign_out()
+                except Exception:
+                    pass
+                for key in ("access_token", "refresh_token", "user", "role"):
+                    st.session_state["x_" + key] = None
+                st.session_state.x_recovery_active = False
+                st.success("Password berhasil diperbarui. Silakan login menggunakan password baru.")
+            except Exception as e:
+                st.error(f"Password belum berhasil diperbarui: {e}")
+    st.stop()
 
 # Restore authenticated session
 if st.session_state.x_access_token and st.session_state.x_refresh_token:
@@ -122,6 +166,24 @@ if not st.session_state.x_user:
             st.rerun()
         except Exception:
             st.error("Login gagal. Periksa email, password, dan role akun.")
+
+    with st.expander("Lupa password?", expanded=False):
+        st.caption("Kami akan mengirim tautan untuk membuat password baru ke email akun XENOVA.")
+        with st.form("xenova_forgot_password"):
+            recovery_email = st.text_input("Email akun", placeholder="nama@email.com")
+            send_recovery = st.form_submit_button("KIRIM TAUTAN RESET", use_container_width=True)
+        if send_recovery:
+            if not recovery_email.strip():
+                st.warning("Masukkan email akun terlebih dahulu.")
+            else:
+                try:
+                    db.auth.reset_password_for_email(
+                        recovery_email.strip(),
+                        options={"redirect_to": "https://xenova-monitoring.streamlit.app/"},
+                    )
+                    st.success("Jika email terdaftar, tautan reset password akan dikirim. Periksa Inbox dan folder Spam.")
+                except Exception:
+                    st.error("Email reset belum dapat dikirim. Periksa konfigurasi URL Supabase atau coba lagi nanti.")
     st.stop()
 
 # Verify role from database on each rerun
