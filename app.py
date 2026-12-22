@@ -7,19 +7,53 @@ from datetime import date
 from io import BytesIO
 from sklearn.linear_model import LinearRegression
 
-st.set_page_config(page_title="XENOVA | Xenon Monitoring", page_icon="💡", layout="wide")
+st.set_page_config(page_title="XENOVA | Xenon Monitoring", page_icon="🔆", layout="wide")
 st.markdown("""
 <style>
-.stApp{background:#F7F9FC}.xbrand{font-size:2rem;font-weight:850;letter-spacing:2px;color:#1769AA}
-.xsub{font-size:.78rem;letter-spacing:1.3px;color:#64748B}
-[data-testid="stSidebar"]{background:white;border-right:1px solid #E5EAF1}
+:root{--x-navy:#123B63;--x-blue:#1769AA;--x-cyan:#39B9D6;--x-ink:#243447;--x-muted:#64748B;--x-border:#E5EAF1}
+.stApp{background:#F7F9FC;color:var(--x-ink)}
+.xbrand{font-size:2rem;font-weight:850;letter-spacing:2.5px;color:var(--x-blue);line-height:1.1}
+.xsub{font-size:.72rem;letter-spacing:1.6px;color:var(--x-muted);margin-top:7px}
+.x-logo{display:block;margin:0 auto 10px;width:76px;height:76px}
+.x-login-card{max-width:500px;margin:5vh auto 1.2rem;background:#fff;padding:28px 30px 24px;border:1px solid var(--x-border);border-radius:20px;text-align:center;box-shadow:0 12px 34px rgba(18,59,99,.06)}
+.x-login-card .xbrand{font-size:2.15rem}
+.x-login-card .x-tagline{color:var(--x-muted);font-size:.94rem;margin:12px 0 0}
+div[data-testid="stForm"]{max-width:500px;margin:0 auto 2rem;padding:22px 26px 18px;background:#fff;border:1px solid var(--x-border);border-radius:16px;box-shadow:0 8px 24px rgba(18,59,99,.04)}
+div[data-testid="stForm"] label{color:#334155;font-weight:600}
+div[data-testid="stForm"] input{border-radius:9px;border-color:#D7E0EA}
+div[data-testid="stForm"] button[kind="primaryFormSubmit"],div[data-testid="stForm"] button{background:var(--x-navy);border:1px solid var(--x-navy);color:#fff;border-radius:9px;font-weight:700;min-height:44px}
+div[data-testid="stForm"] button:hover{background:var(--x-blue);border-color:var(--x-blue);color:#fff}
+[data-testid="stSidebar"]{background:white;border-right:1px solid var(--x-border)}
+[data-testid="stSidebar"] .xbrand{font-size:1.55rem}
+[data-testid="stSidebar"] .x-logo{width:54px;height:54px;margin-bottom:7px}
 .block-container{padding-top:1.4rem}
 .normal{background:#E8F7EF;color:#137A45;padding:10px;border-radius:9px}
 .warning{background:#FFF4D8;color:#8A5A00;padding:10px;border-radius:9px}
 .critical{background:#FCE9DF;color:#A84316;padding:10px;border-radius:9px}
 .limit{background:#FDE8E8;color:#B42318;padding:10px;border-radius:9px}
+@media(max-width:700px){.x-login-card{margin:2vh 0 1rem;padding:24px 18px}div[data-testid="stForm"]{padding:18px;margin-bottom:1rem}}
 </style>
 """, unsafe_allow_html=True)
+
+# Inline XENOVA mark: xenon bulb, filament, and light rays. No external image dependency.
+XENOVA_LOGO = """<svg class="x-logo" viewBox="0 0 100 100" role="img" aria-label="XENOVA xenon lamp logo" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="xglass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8FAFF"/><stop offset="1" stop-color="#8ADCF0"/></linearGradient>
+  <linearGradient id="xbase" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#123B63"/><stop offset="1" stop-color="#258BC0"/></linearGradient>
+</defs>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M50 4v9M17 18l7 7M83 18l-7 7M8 48h10M82 48h10" stroke="#39B9D6" stroke-width="4"/>
+  <path d="M50 17c-17 0-29 12-29 29 0 12 6 19 14 27 3 3 4 7 4 11h22c0-4 1-8 4-11 8-8 14-15 14-27 0-17-12-29-29-29Z" fill="url(#xglass)" stroke="#1769AA" stroke-width="3.5"/>
+  <path d="M40 53c4-8 7-12 10-12s6 4 10 12M43 56h14M43 64h14" stroke="#123B63" stroke-width="3.5"/>
+  <path d="M39 75h22v7H39zM41 84h18v5H41zM44 92h12" stroke="url(#xbase)" stroke-width="3.5"/>
+  <path d="M50 27v8" stroke="#fff" stroke-width="3"/>
+</g></svg>"""
+
+def brand_markup(compact=False):
+    tagline = "XENON LAMP MONITORING SYSTEM"
+    if compact:
+        return f"<div style='text-align:center'>{XENOVA_LOGO}<div class='xbrand'>XENOVA</div><div class='xsub'>{tagline}</div></div>"
+    return f"<div class='x-login-card'>{XENOVA_LOGO}<div class='xbrand'>XENOVA</div><div class='xsub'>{tagline}</div><p class='x-tagline'>Predictive Maintenance Dashboard</p></div>"
 
 def db_client():
     cfg = st.secrets.get("supabase", {})
@@ -72,7 +106,7 @@ if st.session_state.x_access_token and st.session_state.x_refresh_token:
 
 # Login
 if not st.session_state.x_user:
-    st.markdown("<div style='max-width:460px;margin:6vh auto;background:white;padding:30px;border:1px solid #E5EAF1;border-radius:18px;text-align:center'><div style='font-size:48px'>💡</div><div class='xbrand'>XENOVA</div><div class='xsub'>XENON LAMP MONITORING SYSTEM</div><p style='color:#64748B'>Predictive Maintenance Dashboard</p></div>", unsafe_allow_html=True)
+    st.markdown(brand_markup(), unsafe_allow_html=True)
     with st.form("login"):
         email = st.text_input("Email")
         password = st.text_input("Password", type="password")
@@ -102,7 +136,7 @@ admin = role == "admin"
 email = getattr(st.session_state.x_user, "email", "") or ""
 
 with st.sidebar:
-    st.markdown("<div style='text-align:center'><div style='font-size:40px'>💡</div><div class='xbrand'>XENOVA</div><div class='xsub'>XENON LAMP MONITORING</div></div>", unsafe_allow_html=True)
+    st.markdown(brand_markup(compact=True), unsafe_allow_html=True)
     st.divider()
     st.caption(email)
     st.caption("Role: " + ("ADMIN" if admin else "PENGGUNA"))
@@ -284,4 +318,3 @@ elif page == "Export Excel":
     sheets["Warning Report"]=pd.DataFrame(warning_rows)
     st.download_button("⬇️ Download Excel (.xlsx)",data=make_excel(sheets),file_name=f"XENOVA_Report_{date.today().isoformat()}.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",type="primary",use_container_width=True)
     st.caption("Workbook berisi Device List, Measurements, Replacements, dan Warning Report.")
-
