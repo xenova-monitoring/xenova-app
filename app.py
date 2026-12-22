@@ -192,17 +192,52 @@ if not st.session_state.x_user:
         email = st.text_input("Email")
         password = st.text_input("Password", type="password")
         go = st.form_submit_button("LOGIN", type="primary", use_container_width=True)
+
     if go:
+        # Separate Supabase Auth from profile lookup so the real failure is visible.
         try:
-            auth = db.auth.sign_in_with_password({"email": email.strip(), "password": password})
-            st.session_state.x_access_token = auth.session.access_token
-            st.session_state.x_refresh_token = auth.session.refresh_token
-            st.session_state.x_user = auth.user
-            prof = db.table("user_profiles").select("role").eq("user_id", auth.user.id).single().execute()
-            st.session_state.x_role = prof.data["role"]
+            auth = db.auth.sign_in_with_password({
+                "email": email.strip().lower(),
+                "password": password,
+            })
+            if not getattr(auth, "user", None) or not getattr(auth, "session", None):
+                raise RuntimeError("Supabase tidak mengembalikan user/session.")
+        except Exception as e:
+            st.error(f"Autentikasi Supabase gagal: {type(e).__name__}: {e}")
+            st.stop()
+
+        # Keep the authenticated session before checking the app profile.
+        st.session_state.x_access_token = auth.session.access_token
+        st.session_state.x_refresh_token = auth.session.refresh_token
+        st.session_state.x_user = auth.user
+
+        try:
+            profile_rows = (
+                db.table("user_profiles")
+                .select("role")
+                .eq("user_id", auth.user.id)
+                .limit(1)
+                .execute()
+                .data or []
+            )
+            if not profile_rows:
+                st.error(
+                    "Email dan password diterima Supabase, tetapi profil XENOVA tidak ditemukan. "
+                    "Periksa UID di public.user_profiles dan kebijakan RLS SELECT."
+                )
+                st.stop()
+            role = str(profile_rows[0].get("role", "")).strip().lower()
+            if role not in ("admin", "user"):
+                st.error(f"Profil ditemukan, tetapi role tidak valid: {role or '(kosong)'}.")
+                st.stop()
+            st.session_state.x_role = role
             st.rerun()
-        except Exception:
-            st.error("Login gagal. Periksa email, password, dan role akun.")
+        except Exception as e:
+            st.error(
+                "Autentikasi berhasil, tetapi aplikasi gagal membaca role dari "
+                f"user_profiles: {type(e).__name__}: {e}"
+            )
+            st.stop()
 
     with st.expander("Lupa password?", expanded=False):
         st.caption("Kami akan mengirim tautan untuk membuat password baru ke email akun XENOVA.")
@@ -225,11 +260,22 @@ if not st.session_state.x_user:
 
 # Verify role from database on each rerun
 try:
-    profile = db.table("user_profiles").select("role").eq("user_id", st.session_state.x_user.id).single().execute()
-    role = profile.data["role"]
+    profile_rows = (
+        db.table("user_profiles")
+        .select("role")
+        .eq("user_id", st.session_state.x_user.id)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not profile_rows:
+        raise RuntimeError("Tidak ada baris profil yang terlihat; periksa UID dan kebijakan RLS SELECT.")
+    role = str(profile_rows[0].get("role", "")).strip().lower()
+    if role not in ("admin", "user"):
+        raise RuntimeError(f"Role tidak valid: {role or '(kosong)'}")
     st.session_state.x_role = role
-except Exception:
-    st.error("Profil tidak ditemukan atau akses ditolak. Hubungi Admin.")
+except Exception as e:
+    st.error(f"Profil XENOVA gagal dibaca: {type(e).__name__}: {e}")
     st.stop()
 admin = role == "admin"
 email = getattr(st.session_state.x_user, "email", "") or ""
